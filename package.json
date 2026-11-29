@@ -1,0 +1,21 @@
+{
+  "name": "fleeting-notes-sync",
+  "version": "1.0.0",
+  "description": "Obsidian plugin for the Fleeting Notes quick-capture app",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+    "test": "node test/crypto.mjs && node test/run.mjs && node test/interop.mjs",
+    "test:unit": "node test/crypto.mjs && node test/run.mjs"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "0.24.2",
+    "obsidian": "1.7.2",
+    "tslib": "2.8.1",
+    "typescript": "5.6.3",
+    "yaml": "2.6.1"
+  }
+}

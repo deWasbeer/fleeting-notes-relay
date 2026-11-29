@@ -1,0 +1,10 @@
+{
+  "id": "fleeting-notes-sync",
+  "name": "Fleeting Notes Sync",
+  "version": "1.0.0",
+  "minAppVersion": "1.4.0",
+  "description": "Receive notes captured in the Fleeting Notes app: push notes arrive once, sync notes stay in sync both ways.",
+  "author": "Johan Antonissen",
+  "authorUrl": "https://www.mecbrain.com",
+  "isDesktopOnly": false
+}

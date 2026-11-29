@@ -1,0 +1,34 @@
+/* Fleeting Notes Sync */
+.fleeting-notes-status.is-error {
+  color: var(--text-error);
+}
+.fleeting-notes-status {
+  cursor: pointer;
+}
+.fleeting-notes-test-result {
+  margin-top: 4px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.fleeting-notes-test-result.is-ok {
+  color: var(--text-success);
+}
+.fleeting-notes-test-result.is-error {
+  color: var(--text-error);
+}
+.fleeting-notes-template-setting {
+  flex-wrap: wrap;
+}
+.fleeting-notes-template-setting .setting-item-control {
+  width: 100%;
+}
+textarea.fleeting-notes-template {
+  width: 100%;
+  min-height: 18em;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+}
+.fleeting-notes-intro {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
