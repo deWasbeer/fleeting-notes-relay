@@ -5,6 +5,6 @@
   "minAppVersion": "1.6.6",
   "description": "Receive notes from the Fleeting Notes phone app (fleeting-notes.com): text, checklists, photos and voice notes, end-to-end encrypted, as Markdown in your vault.",
   "author": "Johan Antonissen",
-  "authorUrl": "https://www.mecbrain.com",
+  "authorUrl": "https://www.fleeting-notes.com",
   "isDesktopOnly": false
 }
