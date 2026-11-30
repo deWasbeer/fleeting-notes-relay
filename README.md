@@ -1,7 +1,13 @@
 # Fleeting Notes Relay (Obsidian plugin)
 
-Brings the notes you capture in the **Fleeting Notes** app (text, voice, photo and bullet notes) into your
-Obsidian vault, on desktop and mobile.
+[Fleeting Notes](https://www.fleeting-notes.com) is a small, privacy-first app for your phone: open it and catch a
+thought before it's gone, as text, a checklist, a photo (of a paper note, a drawing, a whiteboard) or a voice
+note, even offline. When you press Sync, the notes go to your Obsidian vault (and, if you like, Home Assistant).
+
+This plugin is the Obsidian side. It brings those notes into your vault as Markdown files, on desktop and
+mobile, with photos and recordings as attachments. Everything is **end-to-end encrypted** on your phone:
+the server only relays ciphertext, keeps it in memory until your devices have it, and never stores or sees
+your notes.
 
 - **Push notes** are delivered once. Each one becomes a Markdown file in your vault, the plugin tells the
   server it arrived, and the app removes it from its list. The file in Obsidian is now the only copy, and
