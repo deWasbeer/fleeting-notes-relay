@@ -1,7 +1,7 @@
 {
-  "name": "fleeting-notes-sync",
-  "version": "1.0.0",
-  "description": "Obsidian plugin for the Fleeting Notes quick-capture app",
+  "name": "fleeting-notes-relay",
+  "version": "1.1.0",
+  "description": "Fleeting Notes Relay: Obsidian plugin for the Fleeting Notes quick-capture app",
   "main": "main.js",
   "private": true,
   "scripts": {

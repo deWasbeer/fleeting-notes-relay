@@ -124,11 +124,13 @@ function note(fields) {
 // ------------------------------------------------------------ helpers
 const app = new App();
 const v = app.vault;
-let plugin = new Plugin(app, { id: "fleeting-notes-sync" });
+let plugin = new Plugin(app, { id: "fleeting-notes-relay" });
 // Shipped data.json shape (see README).
 plugin._data = { settings: { serverUrl: "https://www.fleeting-notes.com", connectionKey: "" } };
+app.fileManager.attachmentFolderPath = "Attachments";
 await plugin.onload();
-assert.equal(plugin.settings.folder, "Notes/Fleeting notes");
+assert.equal(plugin.settings.folder, "Fleeting notes");
+assert.equal(plugin.settings.attachmentsFolder, "", "default: Obsidian's attachment location");
 assert.equal(plugin.settings.intervalSeconds, 30);
 plugin.settings.connectionKey = CONNECTION_KEY;
 
@@ -136,7 +138,8 @@ const read = (p) => v.data.get(p);
 const fm = (p) => YAML.parse(/^---\n([\s\S]*?)\n---/.exec(read(p))[1]);
 const files = (dir) => [...v.files.keys()].filter((k) => k.startsWith(dir + "/")).sort();
 const sentByOb = () => relay.log.filter((l) => l.path === "/api/relay/send").flatMap((l) => l.body.messages);
-const F = "Notes/Fleeting notes";
+const F = "Fleeting notes";
+const ATT = "Attachments"; // Obsidian's attachment folder (Settings → Files and links)
 let passed = 0;
 async function step(name, fn) {
 	notices.length = 0;
@@ -179,14 +182,12 @@ await step("first sync: push, sync, voice (inline audio) notes created; all acke
 	const f = fm(`${F}/Idea caching.md`);
 	assert.equal(f.fn_id, ID.push);
 	assert.equal(f.fn_mode, "push");
-	assert.equal(f.notetype, "fleeting");
-	assert.equal(f.doctype, "note");
-	assert.equal(f.obsidianUIMode, "preview");
-	assert.match(String(f.day), /^\d{4}-\d{2}-\d{2}$/);
+	// Neutral default template: only the plugin's keys + tags.
+	assert.deepEqual(Object.keys(f).sort(), ["created", "fn_id", "fn_mode", "fn_pinned", "fn_type", "fn_updated", "tags", "updated"]);
 	assert.deepEqual(f.tags, ["fleeting"]);
 	assert.equal(typeof f.fn_updated, "number");
 	assert.equal(f.fn_pinned, false);
-	const audio = files("System/Attachments/Fleeting");
+	const audio = files(ATT);
 	assert.equal(audio.length, 1);
 	assert.match(audio[0], /\.m4a$/);
 	assert.deepEqual(Buffer.from(v.data.get(audio[0])), AUDIO);
@@ -224,6 +225,39 @@ await step("app edit of sync note: title rename + body overwrite", async () => {
 	assert.equal(fm(`${F}/Groceries.md`).fn_updated, updatedAt);
 	assert.deepEqual(notices, ["Fleeting Notes: 1 updated"]);
 	assert.equal(sentByOb().length, 0);
+});
+
+await step("app edit keeps the user's own frontmatter and leaves its text alone; only plugin keys change", async () => {
+	const p = `${F}/Groceries.md`;
+	const split = /^---\n([\s\S]*?)\n---\n/.exec(read(p));
+	// The user adds a key, a comment-free extra tag and a custom created date.
+	const mine = YAML.parse(split[1]);
+	mine.project = "home";
+	mine.tags = ["fleeting", "errands"];
+	mine.created = "2020-01-01";
+	await v.userWrite(p, `---\n${YAML.stringify(mine)}---\n${read(p).slice(split[0].length)}`);
+	const writes = [];
+	const modify = v.modify.bind(v);
+	v.modify = async (f, c) => (writes.push(f.path), modify(f, c));
+	tick();
+	app_.send(note({ id: ID.sync, title: "Groceries", type: "bullet", body: "- milk\n- bread\n- jam" }));
+	const updatedAt = clock.now;
+	await sync();
+	v.modify = modify;
+	const meta = fm(p);
+	assert.equal(meta.project, "home");
+	assert.equal(meta.created, "2020-01-01");
+	assert.deepEqual(meta.tags, ["fleeting", "errands"]);
+	assert.equal(meta.fn_updated, updatedAt);
+	assert.equal(meta.updated, new Date(updatedAt).toISOString());
+	assert.ok(read(p).endsWith("---\n- milk\n- bread\n- jam\n"));
+	assert.ok(writes.length >= 1 && writes.every((x) => x === p));
+	assert.deepEqual(notices, ["Fleeting Notes: 1 updated"]);
+	// Put the body back as the next scenario expects it.
+	tick();
+	app_.send(note({ id: ID.sync, title: "Groceries", type: "bullet", body: "- milk\n- bread" }));
+	await sync();
+	assert.ok(read(p).endsWith("- milk\n- bread\n"));
 });
 
 await step("local edit of sync note is sent to all (body only, no template text), tracked until done", async () => {
@@ -309,10 +343,95 @@ await step("sync tombstone → file (and audio) moved to trash, no echo", async 
 	await sync();
 	assert.equal(v.getAbstractFileByPath(`${F}/Voice memo.md`), null);
 	assert.ok(v.trashed.includes(`${F}/Voice memo.md`));
-	assert.equal(files("System/Attachments/Fleeting").length, 0);
+	assert.ok(app.fileManager.trashed.includes(`${F}/Voice memo.md`), "via fileManager.trashFile");
+	assert.equal(files(ATT).length, 0);
 	assert.equal(sentByOb().length, 0);
 	assert.deepEqual(notices, ["Fleeting Notes: 1 removed"]);
 	assert.ok(plugin._data.tombstones[ID.voice]);
+});
+
+const PHOTO = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9, 8, 7]);
+ID.photo = "77777777-7777-4777-8777-777777777777";
+ID.photo2 = "88888888-8888-4888-8888-888888888888";
+
+await step("photo note (inline image) → attachment file, embed at the top, remarks below", async () => {
+	app_.send(note({ id: ID.photo, title: "Whiteboard", type: "photo", body: "from the meeting", imageMime: "image/jpeg", image: PHOTO.toString("base64") }));
+	await sync();
+	const att = files(ATT);
+	assert.equal(att.length, 1);
+	assert.match(att[0], /\/fleeting-\d{4}-\d{2}-\d{2}-77777777\.jpg$/);
+	assert.deepEqual(Buffer.from(v.data.get(att[0])), PHOTO);
+	const name = att[0].split("/").pop();
+	assert.ok(read(`${F}/Whiteboard.md`).includes(`---\n![[${name}]]\n\nfrom the meeting\n`));
+	assert.equal(fm(`${F}/Whiteboard.md`).fn_type, "photo");
+	assert.equal(plugin._data.notes[ID.photo].imagePath, att[0]);
+	assert.equal(plugin._data.notes[ID.photo].imageMime, "image/jpeg");
+	assert.equal(plugin._data.notes[ID.photo].type, "photo");
+	assert.deepEqual(notices, ["Fleeting Notes: 1 new"]);
+	assert.equal(sentByOb().length, 0);
+});
+
+await step("photo note local edit: image embed kept out of the body, image sent inline, type stays photo", async () => {
+	tick();
+	const p = `${F}/Whiteboard.md`;
+	await v.userWrite(p, read(p).replace("from the meeting", "from the meeting, todo: follow up"));
+	await sync();
+	const [got] = app_.receive();
+	assert.equal(got.id, ID.photo);
+	assert.equal(got.body, "from the meeting, todo: follow up");
+	assert.equal(got.type, "photo");
+	assert.equal(got.imageMime, "image/jpeg");
+	assert.equal(got.image, PHOTO.toString("base64"));
+	assert.equal(got.audio, undefined);
+	assert.ok(read(p).includes("![["));
+});
+
+await step("photo attachment renamed in Obsidian → still tracked and sent", async () => {
+	tick();
+	const old = plugin._data.notes[ID.photo].imagePath;
+	const target = `${ATT}/whiteboard.jpg`;
+	await app.fileManager.renameFile(v.getAbstractFileByPath(old), target);
+	assert.equal(plugin._data.notes[ID.photo].imagePath, target);
+	const p = `${F}/Whiteboard.md`;
+	await v.userWrite(p, read(p).replace(/!\[\[[^\]]+\]\]/, "![[whiteboard.jpg]]").replace("follow up", "follow up!"));
+	await sync();
+	const [got] = app_.receive();
+	assert.equal(got.body, "from the meeting, todo: follow up!");
+	assert.equal(got.image, PHOTO.toString("base64"));
+});
+
+await step("photo with a template saved before ${image} existed → embedded anyway, body clean", async () => {
+	const saved = plugin.settings.template;
+	plugin.settings.template = saved.replace("${audio}\n${image}\n", "${audio}\n");
+	assert.ok(!plugin.settings.template.includes("${image}"));
+	app_.send(note({ id: ID.photo2, title: "Receipt", type: "photo", body: "", imageMime: "image/png", image: PHOTO.toString("base64") }));
+	await sync();
+	const att = files(ATT).find((x) => x.includes("88888888"));
+	assert.match(att, /\.png$/);
+	assert.ok(read(`${F}/Receipt.md`).includes(`---\n![[${att.split("/").pop()}]]\n`));
+	tick();
+	const p = `${F}/Receipt.md`;
+	await v.userWrite(p, read(p) + "\nlunch with team\n");
+	await sync();
+	const [got] = app_.receive();
+	assert.equal(got.body, "lunch with team");
+	assert.equal(got.type, "photo");
+	assert.equal(got.imageMime, "image/png");
+	plugin.settings.template = saved;
+});
+
+await step("photo tombstones → files and images moved to trash, no echo", async () => {
+	const imgs = files(ATT);
+	assert.equal(imgs.length, 2);
+	app_.send(note({ id: ID.photo, title: "Whiteboard", type: "photo", deleted: true }));
+	app_.send(note({ id: ID.photo2, title: "Receipt", type: "photo", deleted: true }));
+	await sync();
+	assert.equal(v.getAbstractFileByPath(`${F}/Whiteboard.md`), null);
+	assert.equal(v.getAbstractFileByPath(`${F}/Receipt.md`), null);
+	for (const i of imgs) assert.ok(v.trashed.includes(i));
+	assert.equal(files(ATT).length, 0);
+	assert.equal(sentByOb().length, 0);
+	assert.deepEqual(notices, ["Fleeting Notes: 2 removed"]);
 });
 
 await step("local delete of sync note → tombstone to all; an older copy can't bring it back", async () => {
@@ -450,7 +569,7 @@ await step("401 / 402 / 507 / offline handling; nothing dropped, persisted acros
 	// Restart Obsidian: the queued edit survives in data.json and goes out.
 	v.handlers = {};
 	const data = plugin._data;
-	plugin = new Plugin(app, { id: "fleeting-notes-sync" });
+	plugin = new Plugin(app, { id: "fleeting-notes-relay" });
 	plugin._data = data;
 	await plugin.onload();
 	await sync(false);
@@ -497,6 +616,43 @@ await step("date+title filenames and extra tags", async () => {
 	const p = files(F).find((x) => x.endsWith(" Dated.md"));
 	assert.match(p, /\/\d{4}-\d{2}-\d{2} Dated\.md$/);
 	assert.deepEqual(fm(p).tags, ["fleeting", "inbox", "capture"]);
+});
+
+await step("attachments folder setting: used when filled in, Obsidian's location when empty", async () => {
+	plugin.settings.attachmentsFolder = "Media/Fleeting";
+	const id = "99999999-9999-4999-8999-999999999999";
+	app_.send(note({ id, title: "Snap", type: "photo", body: "", imageMime: "image/png", image: PHOTO.toString("base64"), mode: "push" }));
+	await sync();
+	const att = files("Media/Fleeting");
+	assert.equal(att.length, 1);
+	assert.match(att[0], /99999999\.png$/);
+	plugin.settings.attachmentsFolder = "";
+	app.fileManager.attachmentFolderPath = "./assets"; // "In subfolder under current folder"
+	const id2 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+	app_.send(note({ id: id2, title: "Snap 2", type: "photo", body: "", imageMime: "image/png", image: PHOTO.toString("base64"), mode: "push" }));
+	await sync();
+	const got = files(`${F}/assets`);
+	assert.equal(got.length, 1, "next to the note, as Obsidian is set up");
+	assert.match(got[0], /aaaaaaaa\.png$/);
+	app.fileManager.attachmentFolderPath = ATT;
+});
+
+await step("unload clears pending timers", async () => {
+	const cleared = [];
+	const st = globalThis.setTimeout;
+	const ct = globalThis.clearTimeout;
+	let n = 100;
+	globalThis.setTimeout = () => ++n;
+	globalThis.clearTimeout = (t) => cleared.push(t);
+	const f = v.getMarkdownFiles().find((x) => plugin._data.notes[Object.keys(plugin._data.notes).find((k) => plugin._data.notes[k].path === x.path)]?.mode === "sync");
+	await v.trash(f, true); // a sync note deleted locally → a sync is scheduled
+	plugin.onunload();
+	assert.ok(cleared.includes(101), "the delete-triggered sync timer is cleared");
+	globalThis.setTimeout = st;
+	globalThis.clearTimeout = ct;
+	await sync(false); // the tombstone still goes out at the next sync
+	for (const ep of [PHONE, "d:tablet"]) rack(ep, rinbox(ep).map((m) => m.id)); // devices pick it up
+	await sync(false);
 });
 
 await step("tombstones and received push ids expire after ~90 days", async () => {

@@ -1,6 +1,6 @@
 import { requestUrl, RequestUrlResponse } from "obsidian";
 
-export type NoteType = "text" | "voice" | "bullet";
+export type NoteType = "text" | "voice" | "bullet" | "photo";
 export type NoteMode = "push" | "sync";
 
 /** A note as it travels inside the ciphertext (docs/API.md "Note object"). */
@@ -17,6 +17,8 @@ export interface FleetingNote {
 	audioMime?: string;
 	audioDuration?: number;
 	audio?: string; // standard base64, voice notes only
+	imageMime?: string;
+	image?: string; // standard base64, photo notes only
 }
 
 /** Recipients of a message: every other endpoint, only Obsidian/HA connectors, or explicit endpoint ids. */

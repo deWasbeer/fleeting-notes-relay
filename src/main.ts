@@ -18,6 +18,7 @@ import { extractContent, parseTags, renderTemplate } from "./template";
 import {
 	DATE_PREFIX,
 	audioExtension,
+	imageExtension,
 	dirname,
 	hash,
 	hm,
@@ -44,6 +45,8 @@ interface TrackedNote {
 	audioPath?: string;
 	audioMime?: string;
 	audioDuration?: number;
+	imagePath?: string;
+	imageMime?: string;
 	renamedAt?: number; // set when the user renamed the file in Obsidian
 	from?: string; // endpoint the current version came from (it doesn't need it seeded back)
 }
@@ -94,6 +97,7 @@ export default class FleetingNotesPlugin extends Plugin {
 	private data_: PluginData = emptyData(this.settings);
 	private statusEl: HTMLElement | null = null;
 	private intervalId: number | null = null;
+	private timers = new Set<number>();
 	private syncing: Promise<void> | null = null;
 	private inProgress = false;
 	private expectedRenames = new Set<string>();
@@ -107,28 +111,28 @@ export default class FleetingNotesPlugin extends Plugin {
 
 		this.addSettingTab(new FleetingSettingTab(this.app, this));
 
-		this.addRibbonIcon("refresh-cw", "Sync fleeting notes now", () => this.sync(true));
+		this.addRibbonIcon("refresh-cw", "Sync now (Fleeting Notes Relay)", () => void this.sync(true));
 
 		this.addCommand({
 			id: "sync-now",
-			name: "Sync fleeting notes now",
-			callback: () => this.sync(true),
+			name: "Sync now",
+			callback: () => void this.sync(true),
 		});
 
 		this.addCommand({
 			id: "send-current-note",
-			name: "Send current note to Fleeting Notes (sync)",
+			name: "Send current note to the app (two-way sync)",
 			checkCallback: (checking) => {
 				const file = this.app.workspace.getActiveFile();
 				if (!file || file.extension !== "md") return false;
-				if (!checking) this.sendCurrentNote(file);
+				if (!checking) void this.sendCurrentNote(file);
 				return true;
 			},
 		});
 
 		this.statusEl = this.addStatusBarItem();
 		this.statusEl.addClass("fleeting-notes-status");
-		this.statusEl.onClickEvent(() => this.sync(true));
+		this.statusEl.onClickEvent(() => void this.sync(true));
 		this.renderStatus();
 
 		this.registerEvent(this.app.vault.on("rename", (f, oldPath) => this.onRename(f, oldPath)));
@@ -139,13 +143,24 @@ export default class FleetingNotesPlugin extends Plugin {
 		this.app.workspace.onLayoutReady(() => {
 			if (this.settings.syncOnStartup && this.settings.connectionKey) {
 				// Give the metadata cache a moment to settle.
-				window.setTimeout(() => this.sync(false), 3000);
+				this.later(() => void this.sync(false), 3000);
 			}
 		});
 	}
 
 	onunload(): void {
 		if (this.intervalId !== null) window.clearInterval(this.intervalId);
+		for (const t of this.timers) window.clearTimeout(t);
+		this.timers.clear();
+	}
+
+	/** window.setTimeout that is cleared when the plugin unloads. */
+	private later(fn: () => void, ms: number): void {
+		const t = window.setTimeout(() => {
+			this.timers.delete(t);
+			fn();
+		}, ms);
+		this.timers.add(t);
 	}
 
 	// ---------------------------------------------------------------- data
@@ -189,7 +204,7 @@ export default class FleetingNotesPlugin extends Plugin {
 		}
 		const sec = this.settings.intervalSeconds;
 		if (sec > 0) {
-			this.intervalId = window.setInterval(() => this.sync(false), Math.max(10, sec) * 1000);
+			this.intervalId = window.setInterval(() => void this.sync(false), Math.max(10, sec) * 1000);
 			this.registerInterval(this.intervalId);
 		}
 	}
@@ -234,10 +249,16 @@ export default class FleetingNotesPlugin extends Plugin {
 			this.renderStatus(parsed.reason === "empty" ? "no key" : parsed.reason === "old" ? "old key" : "key invalid");
 			return Promise.resolve();
 		}
-		this.syncing = this.runSync(manual, parsed.token, parsed.K).finally(() => {
-			this.syncing = null;
-		});
+		this.syncing = this.runSyncOnce(manual, parsed.token, parsed.K);
 		return this.syncing;
+	}
+
+	private async runSyncOnce(manual: boolean, token: string, K: Uint8Array): Promise<void> {
+		try {
+			await this.runSync(manual, token, K);
+		} finally {
+			this.syncing = null;
+		}
 	}
 
 	private async runSync(manual: boolean, token: string, K: Uint8Array): Promise<void> {
@@ -271,7 +292,11 @@ export default class FleetingNotesPlugin extends Plugin {
 			if (summary) new Notice(`Fleeting Notes: ${summary}`);
 			else if (manual && !keyProblem) new Notice("Fleeting Notes: up to date");
 		} catch (e) {
-			await this.persist().catch(() => undefined);
+			try {
+				await this.persist();
+			} catch (_) {
+				// Already failing; the error below is what the user needs to see.
+			}
 			this.inProgress = false;
 			this.handleError(e, manual);
 		} finally {
@@ -468,6 +493,11 @@ export default class FleetingNotesPlugin extends Plugin {
 			const audio = entry.audioPath && this.app.vault.getAbstractFileByPath(entry.audioPath);
 			if (audio instanceof TFile) note.audio = b64Encode(new Uint8Array(await this.app.vault.readBinary(audio)));
 		}
+		if (entry.type === "photo") {
+			if (entry.imageMime) note.imageMime = entry.imageMime;
+			const image = entry.imagePath && this.app.vault.getAbstractFileByPath(entry.imagePath);
+			if (image instanceof TFile) note.image = b64Encode(new Uint8Array(await this.app.vault.readBinary(image)));
+		}
 		return note;
 	}
 
@@ -541,7 +571,7 @@ export default class FleetingNotesPlugin extends Plugin {
 				...n,
 				title: typeof n.title === "string" ? n.title : "",
 				body: typeof n.body === "string" ? n.body : "",
-				type: n.type === "voice" || n.type === "bullet" ? n.type : "text",
+				type: n.type === "voice" || n.type === "bullet" || n.type === "photo" ? n.type : "text",
 				pinned: !!n.pinned,
 				deleted: !!n.deleted,
 				createdAt: typeof n.createdAt === "number" ? n.createdAt : n.updatedAt,
@@ -580,11 +610,13 @@ export default class FleetingNotesPlugin extends Plugin {
 			this.dropUnsent(id, false);
 			delete this.data_.notes[id]; // first, so onDelete doesn't echo it back
 			if (file) {
-				await this.app.vault.trash(file, true);
+				await this.app.fileManager.trashFile(file);
 				stats.deleted++;
 			}
 			const audio = entry?.audioPath && this.app.vault.getAbstractFileByPath(entry.audioPath);
-			if (audio instanceof TFile) await this.app.vault.trash(audio, true);
+			if (audio instanceof TFile) await this.app.fileManager.trashFile(audio);
+			const image = entry?.imagePath && this.app.vault.getAbstractFileByPath(entry.imagePath);
+			if (image instanceof TFile) await this.app.fileManager.trashFile(image);
 			return;
 		}
 
@@ -615,32 +647,59 @@ export default class FleetingNotesPlugin extends Plugin {
 		}
 		if (entry && file && !force && note.updatedAt <= entry.updated) return;
 
+		const body = note.body || "";
+		const isNew = !file;
+		let newPath: string | null = null;
+		if (!file) {
+			const folder = normalizePath(this.settings.folder);
+			await this.ensureFolder(folder);
+			newPath = this.uniquePath(folder, this.baseName(note), null);
+		} else if (entry && note.title !== entry.title) {
+			// Title changed elsewhere → rename (within whatever folder the user keeps it in).
+			const target = this.uniquePath(dirname(file.path), this.baseName(note), file);
+			if (target !== file.path) {
+				this.expectedRenames.add(target);
+				await this.app.fileManager.renameFile(file, target);
+			}
+		}
+		const notePath = file ? file.path : (newPath as string);
+
 		// Voice note audio, carried inline.
 		let audioPath = entry?.audioPath;
 		if (note.type === "voice" && note.audio) {
 			const existing = audioPath ? this.app.vault.getAbstractFileByPath(audioPath) : null;
-			if (!(existing instanceof TFile)) audioPath = await this.writeAudio(note);
+			if (!(existing instanceof TFile)) audioPath = await this.writeAudio(note, notePath);
+		}
+		// Photo, carried inline the same way.
+		let imagePath = entry?.imagePath;
+		if (note.type === "photo" && note.image) {
+			const existing = imagePath ? this.app.vault.getAbstractFileByPath(imagePath) : null;
+			if (!(existing instanceof TFile)) imagePath = await this.writeImage(note, notePath);
 		}
 
-		const body = note.body || "";
-		const isNew = !file;
+		const rendered = this.renderParts(note, body, audioPath, imagePath);
 		if (!file) {
-			const folder = normalizePath(this.settings.folder);
-			await this.ensureFolder(folder);
-			const path = this.uniquePath(folder, this.baseName(note), null);
-			file = await this.app.vault.create(path, this.render(note, body, audioPath, null));
+			const fm = this.ownFrontmatter({}, rendered.frontmatter, note);
+			const yaml = stringifyYaml(fm).replace(/\s+$/, "");
+			file = await this.app.vault.create(notePath, `---\n${yaml}\n---\n${rendered.body}`);
 		} else {
-			// Title changed elsewhere → rename (within whatever folder the user keeps it in).
-			if (entry && note.title !== entry.title) {
-				const target = this.uniquePath(dirname(file.path), this.baseName(note), file);
-				if (target !== file.path) {
-					this.expectedRenames.add(target);
-					await this.app.fileManager.renameFile(file, target);
-				}
+			// Body: replace everything after the frontmatter, leave the frontmatter text alone.
+			await this.app.vault.process(file, (old) => {
+				const split = splitFrontmatter(old);
+				let head = split.frontmatter === null ? "" : old.slice(0, old.length - split.body.length);
+				if (head && !head.endsWith("\n")) head += "\n";
+				const next = head + rendered.body;
+				return next === old ? old : next;
+			});
+			// Frontmatter: only the plugin's own keys (and missing template keys) are touched.
+			try {
+				await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+					this.ownFrontmatter(fm, rendered.frontmatter, note);
+				});
+			} catch (e) {
+				// Usually invalid YAML the user typed; leave their frontmatter as it is.
+				console.error("Fleeting Notes: could not update the frontmatter of", file.path, e instanceof Error ? e.message : "");
 			}
-			const old = await this.app.vault.read(file);
-			const next = this.render(note, body, audioPath, old);
-			if (next !== old) await this.app.vault.modify(file, next);
 		}
 
 		if (stats) {
@@ -662,24 +721,51 @@ export default class FleetingNotesPlugin extends Plugin {
 			audioPath,
 			audioMime: note.audioMime ?? entry?.audioMime,
 			audioDuration: note.audioDuration ?? entry?.audioDuration,
+			imagePath,
+			imageMime: note.imageMime ?? entry?.imageMime,
 			from,
 		};
 		if (this.fnIdIndex) this.fnIdIndex.set(note.id, file);
 	}
 
-	private async writeAudio(note: FleetingNote): Promise<string | undefined> {
+	private writeAudio(note: FleetingNote, notePath: string): Promise<string | undefined> {
+		return this.writeAttachment(note, notePath, note.audio as string, audioExtension(note.audioMime), "voice note audio");
+	}
+
+	private writeImage(note: FleetingNote, notePath: string): Promise<string | undefined> {
+		return this.writeAttachment(note, notePath, note.image as string, imageExtension(note.imageMime), "photo");
+	}
+
+	/**
+	 * Save inline base64 bytes as `fleeting-YYYYMMDD-<id8>.<ext>`: in the attachments folder from the
+	 * settings if one is set, otherwise wherever Obsidian puts attachments for `notePath`.
+	 */
+	private async writeAttachment(
+		note: FleetingNote,
+		notePath: string,
+		b64: string,
+		ext: string,
+		what: string,
+	): Promise<string | undefined> {
 		let bytes: Uint8Array;
 		try {
-			bytes = b64Decode(note.audio as string);
+			bytes = b64Decode(b64);
 		} catch (_) {
-			console.warn("Fleeting Notes: voice note audio could not be decoded", note.id);
+			console.error(`Fleeting Notes: ${what} could not be decoded`, note.id);
 			return undefined;
 		}
 		const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-		const folder = normalizePath(this.settings.attachmentsFolder);
-		await this.ensureFolder(folder);
-		const name = `fleeting-${ymd(note.createdAt || Date.now())}-${note.id.slice(0, 8)}.${audioExtension(note.audioMime)}`;
-		const path = normalizePath(joinPath(folder, name));
+		const name = `fleeting-${ymd(note.createdAt || Date.now())}-${note.id.slice(0, 8)}.${ext}`;
+		const custom = this.settings.attachmentsFolder.trim();
+		let path: string;
+		if (custom) {
+			const folder = normalizePath(custom);
+			await this.ensureFolder(folder);
+			path = normalizePath(joinPath(folder, name));
+		} else {
+			path = normalizePath(await this.app.fileManager.getAvailablePathForAttachment(name, notePath));
+			await this.ensureFolder(dirname(path));
+		}
 		const existing = this.app.vault.getAbstractFileByPath(path);
 		if (existing instanceof TFile) await this.app.vault.modifyBinary(existing, data);
 		else await this.app.vault.createBinary(path, data);
@@ -759,7 +845,13 @@ export default class FleetingNotesPlugin extends Plugin {
 		return normalizePath(joinPath(folder, `${base} ${Date.now()}.md`));
 	}
 
-	private render(note: FleetingNote, body: string, audioPath: string | undefined, existing: string | null): string {
+	/** The template filled in for `note`: its frontmatter (parsed) and its body. */
+	private renderParts(
+		note: FleetingNote,
+		body: string,
+		audioPath: string | undefined,
+		imagePath: string | undefined,
+	): { frontmatter: Record<string, unknown>; body: string } {
 		const rendered = renderTemplate(this.settings.template, {
 			id: note.id,
 			title: note.title || "",
@@ -769,17 +861,18 @@ export default class FleetingNotesPlugin extends Plugin {
 			createdAt: note.createdAt,
 			updatedAt: note.updatedAt,
 			audio: embedFor(audioPath),
+			image: embedFor(imagePath),
 			content: normBody(body),
 		});
-		const tplFm = safeYaml(rendered.frontmatter);
-		let fm: Record<string, unknown>;
-		if (existing) {
-			// Keep whatever the user added/changed; only fill in missing template keys.
-			fm = safeYaml(splitFrontmatter(existing).frontmatter);
-			for (const k of Object.keys(tplFm)) if (!(k in fm)) fm[k] = tplFm[k];
-		} else {
-			fm = tplFm;
-		}
+		return { frontmatter: safeYaml(rendered.frontmatter), body: rendered.body };
+	}
+
+	/**
+	 * Update frontmatter object `fm` in place: keep whatever the user added/changed, fill in missing
+	 * template keys, and always rewrite the keys the plugin owns. Returns `fm`.
+	 */
+	private ownFrontmatter(fm: Record<string, unknown>, tplFm: Record<string, unknown>, note: FleetingNote): Record<string, unknown> {
+		for (const k of Object.keys(tplFm)) if (!(k in fm)) fm[k] = tplFm[k];
 		// Keys the plugin owns are always rewritten.
 		Object.assign(fm, {
 			fn_id: note.id,
@@ -795,8 +888,7 @@ export default class FleetingNotesPlugin extends Plugin {
 			if (!tags.includes(t)) tags.push(t);
 		}
 		if (tags.length) fm.tags = tags;
-		const yaml = stringifyYaml(fm).replace(/\s+$/, "");
-		return `---\n${yaml}\n---\n${rendered.body}`;
+		return fm;
 	}
 
 	/** Extract what the user can edit (body + pinned) from a vault file. */
@@ -817,12 +909,14 @@ export default class FleetingNotesPlugin extends Plugin {
 					createdAt: entry.createdAt,
 					updatedAt: entry.updated,
 					audio: embedFor(entry.audioPath),
+					image: embedFor(entry.imagePath),
 				},
 				split.body,
 			);
-			if (entry.audioPath) {
-				// Fallback in case the template changed: drop a leading embed of our audio file.
-				const name = entry.audioPath.split("/").pop() as string;
+			for (const attachment of [entry.audioPath, entry.imagePath]) {
+				if (!attachment) continue;
+				// Fallback in case the template changed: drop a leading embed of our audio/photo file.
+				const name = attachment.split("/").pop() as string;
 				const embed = new RegExp(`^!\\[\\[(?:[^\\]]*/)?${escapeRe(name)}(?:\\|[^\\]]*)?\\]\\][ \\t]*\\n?`);
 				body = normBody(body.replace(embed, ""));
 			}
@@ -910,8 +1004,12 @@ export default class FleetingNotesPlugin extends Plugin {
 				e.audioPath = file.path;
 				changed = true;
 			}
+			if (e.imagePath === oldPath) {
+				e.imagePath = file.path;
+				changed = true;
+			}
 		}
-		if (changed) this.persist();
+		if (changed) void this.persist();
 	}
 
 	private onDelete(file: TAbstractFile): void {
@@ -933,11 +1031,11 @@ export default class FleetingNotesPlugin extends Plugin {
 			}
 		}
 		if (!changed) return;
-		this.persist();
+		void this.persist();
 		// Tell the other devices soon, without waiting for the next interval.
 		if (tombstoned && this.settings.connectionKey && !this.syncing) {
-			window.setTimeout(() => {
-				if (!this.syncing) this.sync(false);
+			this.later(() => {
+				if (!this.syncing) void this.sync(false);
 			}, 2000);
 		}
 	}
@@ -1004,8 +1102,8 @@ function summarize(s: RunStats): string {
 	return parts.join(", ");
 }
 
-function embedFor(audioPath: string | undefined): string {
-	return audioPath ? `![[${audioPath.split("/").pop()}]]` : "";
+function embedFor(attachmentPath: string | undefined): string {
+	return attachmentPath ? `![[${attachmentPath.split("/").pop()}]]` : "";
 }
 
 function safeYaml(src: string | null): Record<string, unknown> {

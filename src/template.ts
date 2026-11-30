@@ -1,17 +1,12 @@
 import { normBody, splitFrontmatter, ymd } from "./util";
 
 /**
- * Default note template. Matches the "Second Brain" vault conventions.
+ * Default note template: the plugin's own keys plus tags.
  * In the frontmatter part, placeholders are inserted YAML-safe (quoted when needed),
  * so don't wrap them in quotes yourself. fn_* keys are always (re)written by the
  * plugin, even if removed from the template.
  */
 export const DEFAULT_TEMPLATE = `---
-day: \${day}
-obsidianUIMode: preview
-obsidianEditingMode: source
-doctype: note
-notetype: fleeting
 fn_id: \${id}
 fn_type: \${type}
 fn_mode: \${mode}
@@ -23,6 +18,7 @@ tags:
   - fleeting
 ---
 \${audio}
+\${image}
 
 \${content}
 `;
@@ -36,6 +32,7 @@ export interface TemplateValues {
 	createdAt: number;
 	updatedAt: number;
 	audio: string; // embed markup ("![[file.webm]]") or ""
+	image: string; // embed markup ("![[file.jpg]]") or ""
 	content: string;
 }
 
@@ -51,6 +48,7 @@ function placeholderMap(v: TemplateValues): Record<string, string> {
 		fn_updated: String(v.updatedAt),
 		day: ymd(v.createdAt || Date.now()),
 		audio: v.audio,
+		image: v.image,
 		content: v.content,
 	};
 }
@@ -78,13 +76,27 @@ export interface RenderedTemplate {
 	body: string;
 }
 
+/**
+ * Body part of the template, completed: without ${content} the content is appended; without
+ * ${image} (templates saved before photo notes existed) the photo goes right after ${audio},
+ * or else right before ${content}.
+ */
+function bodyTemplate(body: string): string {
+	let t = body;
+	if (!/\$\{content\}/.test(t)) t = t.replace(/\s*$/, "\n\n${content}\n");
+	if (!/\$\{image\}/.test(t)) {
+		if (/\$\{audio\}/.test(t)) t = t.replace("${audio}", "${audio}\n${image}");
+		else t = t.replace("${content}", "${image}\n\n${content}");
+	}
+	return t;
+}
+
 /** Fill the template. If it has no ${content}, the content is appended. */
 export function renderTemplate(template: string, v: TemplateValues): RenderedTemplate {
 	const tpl = template && template.trim() ? template : DEFAULT_TEMPLATE;
 	const map = placeholderMap(v);
 	const split = splitFrontmatter(tpl.replace(/\r\n/g, "\n"));
-	let bodyTpl = split.body;
-	if (!/\$\{content\}/.test(bodyTpl)) bodyTpl = bodyTpl.replace(/\s*$/, "\n\n${content}\n");
+	const bodyTpl = bodyTemplate(split.body);
 	const body = tidy(fill(bodyTpl, map, false));
 	return {
 		frontmatter: split.frontmatter !== null ? fill(split.frontmatter, map, true) : null,
@@ -105,8 +117,7 @@ function tidy(s: string): string {
 export function extractContent(template: string, v: Omit<TemplateValues, "content">, fileBody: string): string {
 	const tpl = template && template.trim() ? template : DEFAULT_TEMPLATE;
 	const map = placeholderMap({ ...v, content: "\u0000CONTENT\u0000" });
-	let bodyTpl = splitFrontmatter(tpl.replace(/\r\n/g, "\n")).body;
-	if (!/\$\{content\}/.test(bodyTpl)) bodyTpl = bodyTpl.replace(/\s*$/, "\n\n${content}\n");
+	const bodyTpl = bodyTemplate(splitFrontmatter(tpl.replace(/\r\n/g, "\n")).body);
 	const filled = tidy(fill(bodyTpl, map, false));
 	const idx = filled.indexOf("\u0000CONTENT\u0000");
 	const prefix = squash(filled.slice(0, idx));

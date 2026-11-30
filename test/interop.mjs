@@ -80,10 +80,12 @@ const note = (over) => {
 
 const app = new App();
 const v = app.vault;
-const plugin = new Plugin(app, { id: "fleeting-notes-sync" });
+const plugin = new Plugin(app, { id: "fleeting-notes-relay" });
 plugin._data = { settings: { serverUrl: BASE, connectionKey } };
+app.fileManager.attachmentFolderPath = "Attachments";
 await plugin.onload();
-const F = "Notes/Fleeting notes";
+const F = "Fleeting notes";
+const ATT = "Attachments"; // Obsidian's attachment folder (Settings → Files and links)
 const files = (dir) => [...v.files.keys()].filter((k) => k.startsWith(dir + "/")).sort();
 const read = (p) => v.data.get(p);
 
@@ -112,7 +114,7 @@ await step("plugin receives push, sync and voice notes (audio inline) and acks �
 	assert.deepEqual(files(F), [`${F}/Buy milk.md`, `${F}/Shared list.md`, `${F}/Voice memo.md`]);
 	assert.ok(read(`${F}/Buy milk.md`).includes("secret push body"));
 	assert.ok(read(`${F}/Shared list.md`).includes("- one\n- two"));
-	const audio = files("System/Attachments/Fleeting");
+	const audio = files(ATT);
 	assert.equal(audio.length, 1);
 	assert.match(audio[0], /\.webm$/);
 	assert.deepEqual(Buffer.from(v.data.get(audio[0])), AUDIO);
@@ -170,7 +172,7 @@ await step("app tombstone → file moved to trash; local delete → tombstone th
 	await appSend({ ...voice, audio: undefined, deleted: true, updatedAt: Date.now() }, "all");
 	await plugin.sync(false);
 	assert.equal(v.getAbstractFileByPath(`${F}/Voice memo.md`), null);
-	assert.equal(files("System/Attachments/Fleeting").length, 0);
+	assert.equal(files(ATT).length, 0);
 	await v.trash(v.getAbstractFileByPath(`${F}/Shared list.md`), true);
 	await plugin.sync(false);
 	const [got] = await appReceive();

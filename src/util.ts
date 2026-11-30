@@ -56,6 +56,24 @@ export function audioExtension(mime: string | undefined): string {
 	}
 }
 
+export function imageExtension(mime: string | undefined): string {
+	const m = (mime || "").toLowerCase().split(";")[0].trim();
+	switch (m) {
+		case "image/png":
+			return "png";
+		case "image/webp":
+			return "webp";
+		case "image/heic":
+		case "image/heif":
+			return "heic";
+		case "image/jpeg":
+		case "image/jpg":
+		case "image/pjpeg":
+		default:
+			return "jpg";
+	}
+}
+
 export interface SplitDoc {
 	frontmatter: string | null; // raw YAML between the fences, or null
 	body: string;

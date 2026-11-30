@@ -113,6 +113,14 @@ export class Vault extends Events {
 	async modifyBinary(f, data) {
 		return this.modify(f, data);
 	}
+	async process(f, fn) {
+		const old = this.data.get(f.path);
+		if (typeof old !== "string") throw new Error("Not a text file: " + f.path);
+		const next = fn(old);
+		if (typeof next !== "string") throw new Error("process() callback must return a string");
+		if (next !== old) await this.modify(f, next);
+		return next;
+	}
 	async trash(f, system) {
 		this.files.delete(f.path);
 		this.data.delete(f.path);
@@ -159,6 +167,55 @@ export class MetadataCache {
 	}
 }
 
+/**
+ * Like Obsidian's FileManager: processFrontMatter parses the YAML frontmatter (adding a block when
+ * there is none), lets `fn` mutate the object, and writes it back as YAML, leaving the body as is.
+ * Invalid YAML throws, as in Obsidian. Attachments go where `attachmentFolderPath` says ("/" = vault
+ * root, "./" = next to the note, "./sub" = subfolder of the note's folder, else a fixed folder).
+ */
+export class FileManager {
+	constructor(vault) {
+		this.vault = vault;
+		this.attachmentFolderPath = "/";
+		this.trashed = [];
+	}
+	renameFile(f, p) {
+		return this.vault.rename(f, p);
+	}
+	async trashFile(f) {
+		this.trashed.push(f.path);
+		return this.vault.trash(f, true);
+	}
+	async processFrontMatter(f, fn) {
+		await this.vault.process(f, (content) => {
+			const m = /^---\r?\n([\s\S]*?)\r?\n?---[ \t]*(?:\r?\n|$)/.exec(content);
+			const parsed = m ? YAML.parse(m[1]) ?? {} : {};
+			if (typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Frontmatter is not a YAML mapping");
+			fn(parsed);
+			const body = m ? content.slice(m[0].length) : content;
+			const yaml = YAML.stringify(parsed);
+			return `---\n${yaml}---\n${body}`;
+		});
+	}
+	async getAvailablePathForAttachment(filename, sourcePath) {
+		const cfg = this.attachmentFolderPath;
+		const srcDir = sourcePath && sourcePath.includes("/") ? sourcePath.slice(0, sourcePath.lastIndexOf("/")) : "";
+		let dir;
+		if (cfg === "/" || !cfg) dir = "";
+		else if (cfg === "./" || cfg === ".") dir = srcDir;
+		else if (cfg.startsWith("./")) dir = normalizePath(`${srcDir}/${cfg.slice(2)}`);
+		else dir = normalizePath(cfg);
+		const dot = filename.lastIndexOf(".");
+		const base = dot > 0 ? filename.slice(0, dot) : filename;
+		const ext = dot > 0 ? filename.slice(dot) : "";
+		for (let i = 0; ; i++) {
+			const name = i === 0 ? `${base}${ext}` : `${base} ${i}${ext}`;
+			const p = normalizePath(dir ? `${dir}/${name}` : name);
+			if (!this.vault.files.has(p)) return p;
+		}
+	}
+}
+
 export class App {
 	constructor() {
 		this.vault = new Vault();
@@ -168,7 +225,7 @@ export class App {
 			onLayoutReady: (cb) => cb(),
 			getActiveFile: () => this.activeFile,
 		};
-		this.fileManager = { renameFile: (f, p) => this.vault.rename(f, p) };
+		this.fileManager = new FileManager(this.vault);
 	}
 }
 
@@ -218,6 +275,9 @@ export class Plugin {
 	registerEvent() {}
 	registerInterval(id) {
 		return id;
+	}
+	register(cb) {
+		(this._cleanup ||= []).push(cb);
 	}
 }
 
