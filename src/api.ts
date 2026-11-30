@@ -105,16 +105,16 @@ export class FleetingApi {
 		if (res.status >= 400) {
 			let msg = `HTTP ${res.status}`;
 			try {
-				const j = res.json;
-				if (j && typeof j.error === "string") msg = j.error;
-			} catch (_) {
+				const j: unknown = res.json;
+				if (j && typeof j === "object" && "error" in j && typeof j.error === "string") msg = j.error;
+			} catch {
 				/* not JSON */
 			}
 			throw new ApiError(res.status, msg);
 		}
 		try {
 			return res.json as T;
-		} catch (_) {
+		} catch {
 			throw new ApiError(res.status, "Invalid JSON from server");
 		}
 	}

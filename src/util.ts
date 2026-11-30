@@ -1,8 +1,16 @@
-/** Characters Obsidian does not allow (or that break links) in file names. */
-const ILLEGAL = /[\\/:*?"<>|#^[\]\u0000-\u001f]/g;
+import { webCrypto } from "./crypto";
+
+/** Characters Obsidian does not allow (or that break links) in file names; control characters too. */
+const ILLEGAL = new Set('\\/:*?"<>|#^[]');
+
+function replaceIllegal(s: string): string {
+	let out = "";
+	for (const ch of s) out += ch.charCodeAt(0) < 0x20 || ILLEGAL.has(ch) ? " " : ch;
+	return out;
+}
 
 export function safeFileName(title: string, fallback: string): string {
-	let s = (title || "").replace(ILLEGAL, " ").replace(/\s+/g, " ").trim();
+	let s = replaceIllegal(title || "").replace(/\s+/g, " ").trim();
 	// No leading dots (hidden files) and no trailing dots/spaces (Windows).
 	s = s.replace(/^\.+/, "").replace(/[. ]+$/, "");
 	if (s.length > 100) s = s.slice(0, 100).trim();
@@ -101,7 +109,7 @@ export function hash(s: string): string {
 }
 
 export function uuid(): string {
-	const c = (globalThis as { crypto?: Crypto }).crypto;
+	const c = webCrypto();
 	if (c && typeof c.randomUUID === "function") return c.randomUUID();
 	const b = new Uint8Array(16);
 	if (c && typeof c.getRandomValues === "function") c.getRandomValues(b);

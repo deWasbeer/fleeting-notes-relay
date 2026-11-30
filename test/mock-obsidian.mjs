@@ -28,10 +28,22 @@ export async function requestUrl(req) {
 
 export class TAbstractFile {}
 export class TFolder extends TAbstractFile {
-	constructor(path) {
+	constructor(path, vault) {
 		super();
 		this.path = path;
 		this.name = path.split("/").pop();
+		this.vault = vault;
+	}
+	isRoot() {
+		return this.path === "/";
+	}
+	/** Direct children, derived from the vault's path map. */
+	get children() {
+		const own = this.isRoot() ? "" : this.path;
+		return [...this.vault.files.values()].filter((f) => {
+			const i = f.path.lastIndexOf("/");
+			return (i < 0 ? "" : f.path.slice(0, i)) === own;
+		});
 	}
 }
 export class TFile extends TAbstractFile {
@@ -69,18 +81,19 @@ export class Vault extends Events {
 		this.data = new Map(); // path -> string | ArrayBuffer
 		this.trashed = [];
 	}
-	getAbstractFileByPath(p) {
-		return this.files.get(normalizePath(p)) || null;
-	}
+	// Only used by the tests themselves (the plugin never enumerates the whole vault).
 	getMarkdownFiles() {
 		return [...this.files.values()].filter((f) => f instanceof TFile && f.extension === "md");
 	}
-	getAllLoadedFiles() {
-		return [...this.files.values()];
+	getRoot() {
+		return new TFolder("/", this);
+	}
+	getAbstractFileByPath(p) {
+		return this.files.get(normalizePath(p)) || null;
 	}
 	async createFolder(p) {
 		if (this.files.has(p)) throw new Error("Folder already exists");
-		this.files.set(p, new TFolder(p));
+		this.files.set(p, new TFolder(p, this));
 	}
 	_parentOk(p) {
 		const d = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";

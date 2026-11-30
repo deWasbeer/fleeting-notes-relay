@@ -5,8 +5,14 @@
 const textEnc = new TextEncoder();
 const textDec = new TextDecoder();
 
+/** WebCrypto of the window (Obsidian); the global `crypto` where there is no window (unit tests). */
+export function webCrypto(): Crypto | undefined {
+	if (typeof window !== "undefined" && window.crypto) return window.crypto;
+	return typeof crypto !== "undefined" ? crypto : undefined;
+}
+
 function subtle(): SubtleCrypto {
-	const c = (globalThis as { crypto?: Crypto }).crypto;
+	const c = webCrypto();
 	if (!c || !c.subtle) throw new Error("This device has no WebCrypto; end-to-end encryption is not available");
 	return c.subtle;
 }
@@ -18,7 +24,7 @@ export function b64Encode(bytes: Uint8Array): string {
 	let s = "";
 	const CHUNK = 0x8000;
 	for (let i = 0; i < bytes.length; i += CHUNK) {
-		s += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK) as unknown as number[]);
+		s += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
 	}
 	return btoa(s);
 }
@@ -68,7 +74,7 @@ export function parseConnectionKey(raw: string): ParsedKey {
 	let K: Uint8Array;
 	try {
 		K = b64Decode(k);
-	} catch (_) {
+	} catch {
 		return { ok: false, reason: "invalid" };
 	}
 	if (K.length !== 32) return { ok: false, reason: "invalid" };
@@ -118,7 +124,9 @@ export async function noteRef(keys: NoteKeys, noteId: string): Promise<string> {
 
 /** Encrypt `{"v":1,"note":…}` → base64url(iv ‖ ct ‖ tag). `iv` only for tests. */
 export async function seal(keys: NoteKeys, note: unknown, iv?: Uint8Array): Promise<string> {
-	const nonce = iv || crypto.getRandomValues(new Uint8Array(12));
+	const c = webCrypto();
+	if (!iv && !c) throw new Error("This device has no WebCrypto; end-to-end encryption is not available");
+	const nonce = iv || (c as Crypto).getRandomValues(new Uint8Array(12));
 	const pt = textEnc.encode(JSON.stringify({ v: 1, note }));
 	const ct = new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv: nonce }, keys.encKey, pt));
 	const out = new Uint8Array(nonce.length + ct.length);
@@ -132,7 +140,7 @@ export async function open(keys: NoteKeys, data: string): Promise<{ v: number; n
 	const b = b64Decode(data);
 	if (b.length < 12 + 16) throw new Error("Message too short");
 	const pt = await subtle().decrypt({ name: "AES-GCM", iv: b.subarray(0, 12) }, keys.encKey, b.subarray(12));
-	const obj = JSON.parse(textDec.decode(pt));
+	const obj: unknown = JSON.parse(textDec.decode(pt));
 	if (!obj || typeof obj !== "object") throw new Error("Not a message");
-	return obj;
+	return obj as { v: number; note: unknown };
 }

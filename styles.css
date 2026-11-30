@@ -28,7 +28,3 @@ textarea.fleeting-notes-template {
   font-family: var(--font-monospace);
   font-size: var(--font-ui-smaller);
 }
-.fleeting-notes-intro {
-  font-size: var(--font-ui-small);
-  color: var(--text-muted);
-}

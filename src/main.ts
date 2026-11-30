@@ -294,7 +294,7 @@ export default class FleetingNotesPlugin extends Plugin {
 		} catch (e) {
 			try {
 				await this.persist();
-			} catch (_) {
+			} catch {
 				// Already failing; the error below is what the user needs to see.
 			}
 			this.inProgress = false;
@@ -576,7 +576,7 @@ export default class FleetingNotesPlugin extends Plugin {
 				deleted: !!n.deleted,
 				createdAt: typeof n.createdAt === "number" ? n.createdAt : n.updatedAt,
 			};
-		} catch (_) {
+		} catch {
 			return null;
 		}
 	}
@@ -750,11 +750,11 @@ export default class FleetingNotesPlugin extends Plugin {
 		let bytes: Uint8Array;
 		try {
 			bytes = b64Decode(b64);
-		} catch (_) {
+		} catch {
 			console.error(`Fleeting Notes: ${what} could not be decoded`, note.id);
 			return undefined;
 		}
-		const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+		const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 		const name = `fleeting-${ymd(note.createdAt || Date.now())}-${note.id.slice(0, 8)}.${ext}`;
 		const custom = this.settings.attachmentsFolder.trim();
 		let path: string;
@@ -936,14 +936,40 @@ export default class FleetingNotesPlugin extends Plugin {
 		return found;
 	}
 
-	/** Look up a markdown file by its `fn_id` frontmatter (index built once per run). */
+	/**
+	 * Look up a markdown file by its `fn_id` frontmatter (index built once per run). Only the notes
+	 * folder (with its subfolders) and the folders of notes the plugin already tracks are looked at,
+	 * never the whole vault.
+	 */
 	private findByFnId(id: string): TFile | null {
 		if (!this.fnIdIndex) {
-			this.fnIdIndex = new Map();
-			for (const f of this.app.vault.getMarkdownFiles()) {
-				const fid = this.app.metadataCache.getFileCache(f)?.frontmatter?.fn_id;
-				if (typeof fid === "string") this.fnIdIndex.set(fid, f);
+			const index = new Map<string, TFile>();
+			const seen = new Set<string>();
+			const add = (f: TFile) => {
+				if (f.extension !== "md" || seen.has(f.path)) return;
+				seen.add(f.path);
+				const fid: unknown = this.app.metadataCache.getFileCache(f)?.frontmatter?.fn_id;
+				if (typeof fid === "string") index.set(fid, f);
+			};
+			const walk = (folder: TFolder, deep: boolean) => {
+				for (const child of folder.children) {
+					if (child instanceof TFile) add(child);
+					else if (deep && child instanceof TFolder) walk(child, true);
+				}
+			};
+			const notesFolder = this.app.vault.getAbstractFileByPath(normalizePath(this.settings.folder));
+			if (notesFolder instanceof TFolder) walk(notesFolder, true);
+			const dirs = new Set<string>();
+			for (const entry of Object.values(this.data_.notes)) {
+				const f = this.app.vault.getAbstractFileByPath(entry.path);
+				if (f instanceof TFile) add(f);
+				dirs.add(dirname(entry.path));
 			}
+			for (const d of dirs) {
+				const folder = d ? this.app.vault.getAbstractFileByPath(d) : this.app.vault.getRoot();
+				if (folder instanceof TFolder) walk(folder, false);
+			}
+			this.fnIdIndex = index;
 		}
 		const f = this.fnIdIndex.get(id);
 		return f && this.app.vault.getAbstractFileByPath(f.path) === f ? f : null;
@@ -1054,7 +1080,7 @@ export default class FleetingNotesPlugin extends Plugin {
 			return;
 		}
 		const content = await this.app.vault.read(file);
-		const existingId = this.app.metadataCache.getFileCache(file)?.frontmatter?.fn_id;
+		const existingId: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter?.fn_id;
 		const id = typeof existingId === "string" && existingId ? existingId : uuid();
 		const local = this.parseLocal(content, null);
 		const now = Date.now();
@@ -1109,9 +1135,9 @@ function embedFor(attachmentPath: string | undefined): string {
 function safeYaml(src: string | null): Record<string, unknown> {
 	if (!src) return {};
 	try {
-		const v = parseYaml(src);
+		const v: unknown = parseYaml(src);
 		return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
-	} catch (_) {
+	} catch {
 		return {};
 	}
 }
