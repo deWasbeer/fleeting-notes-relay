@@ -1,5 +1,8 @@
 # Fleeting Notes Relay (Obsidian plugin)
 
+> **Get the app: [www.fleeting-notes.com](https://www.fleeting-notes.com)**: open it on your phone and add it to
+> your home screen. Then make a connection key in the app under *Settings*. Help: [fleeting-notes.com/docs](https://www.fleeting-notes.com/docs/#obsidian).
+
 [Fleeting Notes](https://www.fleeting-notes.com) is a small, privacy-first app for your phone: open it and catch a
 thought before it's gone, as text, a checklist, a photo (of a paper note, a drawing, a whiteboard) or a voice
 note, even offline. When you press Sync, the notes go to your Obsidian vault (and, if you like, Home Assistant).
