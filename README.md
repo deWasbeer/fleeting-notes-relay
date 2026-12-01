@@ -81,7 +81,6 @@ to make a new one.
 
 | Setting | Default | |
 |---|---|---|
-| Server URL | `https://www.fleeting-notes.com` | |
 | Connection key | – | `fnk_….…` from the app (Settings → Obsidian). Includes your encryption key, which stays on this device. |
 | Notes folder | `Fleeting notes` | Pick any folder. It is created if it doesn't exist. |
 | Attachments folder | empty | Where voice recordings and photos are saved. Empty = Obsidian's own attachment location (*Settings → Files and links*). |

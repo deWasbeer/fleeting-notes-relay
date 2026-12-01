@@ -13,7 +13,7 @@ import { KeyMismatchError, KEY_OUT_OF_DATE_MESSAGE } from "./connection";
 
 export { testConnection } from "./connection";
 import { NoteKeys, OLD_KEY_MESSAGE, INVALID_KEY_MESSAGE, b64Decode, b64Encode, deriveKeys, noteRef, open, parseConnectionKey, seal } from "./crypto";
-import { DEFAULT_SETTINGS, FleetingSettings, FleetingSettingTab, describeError } from "./settings";
+import { DEFAULT_SETTINGS, FleetingSettings, FleetingSettingTab, SERVER_URL, describeError } from "./settings";
 import { extractContent, parseTags, renderTemplate } from "./template";
 import {
 	DATE_PREFIX,
@@ -171,6 +171,7 @@ export default class FleetingNotesPlugin extends Plugin {
 		};
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, raw.settings || {});
 		delete (this.settings as unknown as Record<string, unknown>).intervalMinutes; // pre-release setting
+		delete (this.settings as unknown as Record<string, unknown>).serverUrl; // no longer configurable
 		this.data_ = {
 			settings: this.settings,
 			lastSync: typeof raw.lastSync === "number" ? raw.lastSync : 0,
@@ -262,7 +263,7 @@ export default class FleetingNotesPlugin extends Plugin {
 	}
 
 	private async runSync(manual: boolean, token: string, K: Uint8Array): Promise<void> {
-		const api = new FleetingApi(this.settings.serverUrl, token);
+		const api = new FleetingApi(SERVER_URL, token);
 		const stats: RunStats = { created: 0, updated: 0, deleted: 0, uploaded: 0, failed: 0 };
 		this.fnIdIndex = null;
 		this.inProgress = true;

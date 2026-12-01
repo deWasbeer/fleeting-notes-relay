@@ -126,7 +126,7 @@ const app = new App();
 const v = app.vault;
 let plugin = new Plugin(app, { id: "fleeting-notes-relay" });
 // Shipped data.json shape (see README).
-plugin._data = { settings: { serverUrl: "https://www.fleeting-notes.com", connectionKey: "" } };
+plugin._data = { settings: { connectionKey: "" } };
 app.fileManager.attachmentFolderPath = "Attachments";
 await plugin.onload();
 assert.equal(plugin.settings.folder, "Fleeting notes");

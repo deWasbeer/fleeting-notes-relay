@@ -14,10 +14,12 @@ import { ApiError, NetworkError } from "./api";
 import { KEY_MISMATCH_MESSAGE, KeyMismatchError, testConnection } from "./connection";
 import { parseConnectionKey, OLD_KEY_MESSAGE, INVALID_KEY_MESSAGE } from "./crypto";
 
+/** The one Fleeting Notes relay. Not configurable: there is no other server. */
+export const SERVER_URL = "https://www.fleeting-notes.com";
+
 export type FilenameFormat = "title" | "date-title";
 
 export interface FleetingSettings {
-	serverUrl: string;
 	connectionKey: string;
 	folder: string;
 	attachmentsFolder: string;
@@ -29,7 +31,6 @@ export interface FleetingSettings {
 }
 
 export const DEFAULT_SETTINGS: FleetingSettings = {
-	serverUrl: "https://www.fleeting-notes.com",
 	connectionKey: "",
 	folder: "Fleeting notes",
 	attachmentsFolder: "", // empty: Obsidian's own attachment location
@@ -89,21 +90,6 @@ export class FleetingSettingTab extends PluginSettingTab {
 				aliases: ["privacy", "account"],
 			},
 			{
-				name: "Server URL",
-				desc: "Address of your Fleeting Notes server.",
-				build: (setting) => {
-					setting.addText((t) =>
-						t
-							.setPlaceholder(DEFAULT_SETTINGS.serverUrl)
-							.setValue(s.serverUrl)
-							.onChange(async (v) => {
-								s.serverUrl = v.trim() || DEFAULT_SETTINGS.serverUrl;
-								await save();
-							}),
-					);
-				},
-			},
-			{
 				name: "Connection key",
 				desc:
 					"Create one in the Fleeting Notes app: Settings → Obsidian → Generate connection key. It looks like fnk_….…; the part " +
@@ -135,14 +121,14 @@ export class FleetingSettingTab extends PluginSettingTab {
 			},
 			{
 				name: "Test connection",
-				desc: "Checks the server URL, the connection key and that the encryption key matches your account.",
+				desc: "Checks the connection key and that the encryption key matches your account.",
 				build: (setting) => {
 					const resultEl = setting.descEl.createDiv({ cls: "fleeting-notes-test-result" });
 					setting.addButton((b) =>
 						b.setButtonText("Test").onClick(async () => {
 							resultEl.removeClass("is-ok", "is-error");
 							resultEl.setText("Testing…");
-							const r = await testConnection(s.serverUrl, s.connectionKey, describeError);
+							const r = await testConnection(SERVER_URL, s.connectionKey, describeError);
 							resultEl.setText(r.message);
 							resultEl.addClass(r.ok ? "is-ok" : "is-error");
 						}),

@@ -19,7 +19,8 @@ const { clock, notices, net, App } = mock;
 Object.defineProperty(clock, "now", { get: () => Date.now(), set() {} }); // real time for file mtimes
 // The plugin's own timers are not needed (syncs are triggered explicitly).
 globalThis.window = { setTimeout: () => 0, setInterval: () => 0, clearInterval() {} };
-net.handler = fetchRequest;
+// The plugin always talks to www.fleeting-notes.com: send those requests to the local server.
+net.handler = (req) => fetchRequest({ ...req, url: req.url.replace("https://www.fleeting-notes.com", BASE) });
 
 const PORT = 20000 + Math.floor(Math.random() * 20000);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -81,7 +82,7 @@ const note = (over) => {
 const app = new App();
 const v = app.vault;
 const plugin = new Plugin(app, { id: "fleeting-notes-relay" });
-plugin._data = { settings: { serverUrl: BASE, connectionKey } };
+plugin._data = { settings: { connectionKey } };
 app.fileManager.attachmentFolderPath = "Attachments";
 await plugin.onload();
 const F = "Fleeting notes";
