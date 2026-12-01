@@ -53,16 +53,14 @@ your syncs from the app (to count the weekly limit), and for a paid plan the pay
 
 ## Install
 
-**From Obsidian (after approval):** open *Settings → Community plugins → Browse*, search for
-**Fleeting Notes Relay**, install and enable it.
+**From Obsidian:** open *Settings → Community plugins → Browse*, search for
+**Fleeting Notes Relay**, install and enable it. Or open
+[its page in the plugin directory](https://community.obsidian.md/plugins/fleeting-notes-relay).
 
 **Manual:** download `main.js`, `manifest.json` and `styles.css` from the latest
 [GitHub release](https://github.com/deWasbeer/fleeting-notes-relay/releases) and copy them into
 `<your vault>/.obsidian/plugins/fleeting-notes-relay/`. Restart Obsidian (or reload plugins), then
 enable **Fleeting Notes Relay** under *Settings → Community plugins*.
-
-**BRAT:** install the *Obsidian42 - BRAT* plugin, choose *Add beta plugin* and enter
-`https://github.com/deWasbeer/fleeting-notes-relay`. BRAT installs it and keeps it up to date.
 
 ## Connect
 
