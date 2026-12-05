@@ -1,6 +1,6 @@
 {
   "name": "fleeting-notes-relay",
-  "version": "1.1.4",
+  "version": "1.2.0",
   "description": "Receive notes from the Fleeting Notes phone app (fleeting-notes.com): text, checklists, photos and voice notes, end-to-end encrypted, as Markdown in your vault.",
   "main": "main.js",
   "private": true,

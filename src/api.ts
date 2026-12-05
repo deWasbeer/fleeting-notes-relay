@@ -18,6 +18,8 @@ export interface FleetingNote {
 	audioDuration?: number;
 	audio?: string; // standard base64, voice notes only
 	imageMime?: string;
+	/** updatedAt of the version this edit was made on (lets a linked list merge item by item). */
+	baseAt?: number;
 	image?: string; // standard base64, photo notes only
 }
 

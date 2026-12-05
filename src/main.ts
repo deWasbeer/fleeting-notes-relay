@@ -49,6 +49,7 @@ interface TrackedNote {
 	imageMime?: string;
 	renamedAt?: number; // set when the user renamed the file in Obsidian
 	from?: string; // endpoint the current version came from (it doesn't need it seeded back)
+	baseAt?: number; // edited here: the version the edit was made on
 }
 
 /** A message to send (no msgId yet) or one sent and still tracked (msgId set). */
@@ -488,6 +489,7 @@ export default class FleetingNotesPlugin extends Plugin {
 			updatedAt: entry.updated,
 			deleted: false,
 		};
+		if (entry.baseAt) note.baseAt = entry.baseAt;
 		if (entry.type === "voice") {
 			if (entry.audioMime) note.audioMime = entry.audioMime;
 			if (typeof entry.audioDuration === "number") note.audioDuration = entry.audioDuration;
@@ -801,6 +803,7 @@ export default class FleetingNotesPlugin extends Plugin {
 			const updatedAt = Math.max(file.stat.mtime, entry.renamedAt || 0);
 			if (updatedAt <= entry.updated) continue; // the version we have is newer; LWW
 			const title = renamed ? this.titleFromBasename(file.basename) : entry.title;
+			const baseAt = entry.updated;
 			// Record the edit (refreshes fn_updated in the file), then queue it for everyone.
 			await this.writeNote(
 				{
@@ -818,6 +821,8 @@ export default class FleetingNotesPlugin extends Plugin {
 				undefined,
 				true,
 			);
+			const edited = this.data_.notes[id];
+			if (edited) edited.baseAt = baseAt;
 			this.enqueue(id, "all");
 		}
 	}
